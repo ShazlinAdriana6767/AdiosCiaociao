@@ -1,4 +1,5 @@
 "use client";
+import { videoExtension } from "@/lib/media";
 import {
   useEffect,
   useState,
@@ -14,6 +15,7 @@ import {
   Mail,
   Link,
   Download,
+  CirclePlay,
   Image as ImageIcon,
   Heart,
   Plus,
@@ -236,6 +238,8 @@ export function Photo({
   alt?: string;
   fit?: "cover" | "contain";
 }) {
+  const video = videoExtension(item.data.mime);
+  const preview = Boolean(video && fit !== "contain");
   const [url, setUrl] = useState(""),
     [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -243,6 +247,7 @@ export function Photo({
     let created = "";
     setUrl("");
     setFailed(false);
+    if (preview) return;
     photoBlob(item, cloud)
       .then((b) => {
         if (b && !cancelled) {
@@ -262,11 +267,17 @@ export function Photo({
     item.data.driveId,
     item.data.storagePath,
     item.data.assetId,
+    preview,
     cloud,
   ]);
   return (
     <div className={"photo-view " + className}>
-      {url ? (
+      {preview ? (
+        <div className="video-tile"><CirclePlay size={34} /><small>Video &middot; {video.toUpperCase()}</small></div>
+      ) : url && video ? (
+        failed ? <p className="video-fallback">This device cannot play the video. Tap Download below to open it in another player.</p> :
+        <video controls playsInline src={url} aria-label={item.data.title || "Video"} onError={() => setFailed(true)} />
+      ) : url ? (
         <img
           src={url}
           alt={alt ?? item.data.title ?? "Memory"}
@@ -279,7 +290,7 @@ export function Photo({
           ) : (
             <LoaderCircle className="spin" size={19} />
           )}
-          <small>{failed ? "Photo unavailable" : "Loading photo"}</small>
+          <small>{failed ? "File unavailable" : video ? "Loading video..." : "Loading photo"}</small>
         </div>
       )}
     </div>
@@ -338,7 +349,15 @@ export function photoDownload(item: Item, cloud: boolean) {
     if (!blob) throw Error("Photo unavailable.");
     downloadBlob(
       blob,
-      (item.data.title || "memory").replace(/[^a-zA-Z0-9_-]+/g, "-") + ".jpg",
+      (item.data.title || "memory").replace(/[^a-zA-Z0-9_-]+/g, "-") + "." + (videoExtension(item.data.mime) || "jpg"),
     );
   };
+}
+
+export function Portrait({ name, avatar }: { name?: string; avatar?: string | null }) {
+  return avatar?.startsWith("data:image/jpeg;base64,") ? (
+    <img className="profile-photo" src={avatar} alt={name || "Profile photo"} />
+  ) : (
+    <>{name?.charAt(0).toUpperCase() || "?"}</>
+  );
 }

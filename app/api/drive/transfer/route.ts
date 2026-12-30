@@ -1,3 +1,4 @@
+import { videoExtension, videoLimit } from "@/lib/media";
 import {
   adminClient,
   ApiError,
@@ -29,16 +30,17 @@ export async function POST(req: Request) {
     let driveId = mapping.data?.drive_id;
     if (!driveId) {
       const path = photo.data.storagePath;
+      const ext = videoExtension(photo.data.mime);
       if (
         typeof path !== "string" ||
-        path !== couple + "/" + photo.owner_id + "/" + photo.id + ".jpg"
+        path !== couple + "/" + photo.owner_id + "/" + photo.id + "." + (ext || "jpg")
       )
         throw new ApiError(400, "No staged photo is available.");
       const token = await getGoogleToken();
       const staged = await client.storage.from("couple-media").download(path);
       if (staged.error || !staged.data)
         throw new ApiError(404, "The staged photo is not available.");
-      if (staged.data.size > 3145728)
+      if (staged.data.size > (ext ? videoLimit : 3145728))
         throw new ApiError(413, "Photo exceeds the staging size limit.");
       const album = photo.data.albumId
         ? await client

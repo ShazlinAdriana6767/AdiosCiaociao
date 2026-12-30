@@ -142,15 +142,17 @@ grant execute on function public.mark_letter_read(uuid) to authenticated;
 
 revoke all on public.couples,public.couple_members,public.world_items,public.drive_files from anon,authenticated;
 grant select on public.couples,public.couple_members to authenticated;
-grant update(display_name) on public.couple_members to authenticated;
+alter table public.couple_members add column if not exists avatar text
+  check (length(avatar) <= 180000 and avatar like 'data:image/jpeg;base64,%');
+grant update(display_name, avatar) on public.couple_members to authenticated;
 grant select,insert,delete on public.world_items to authenticated;
 grant update(data,visibility,recipient_id,unlock_at,updated_at) on public.world_items to authenticated;
 grant all on public.couples,public.couple_members,public.world_items,public.drive_files to service_role;
 
 -- Private image staging. No public URLs, only member/owner access.
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
-values('couple-media','couple-media',false,3145728,array['image/jpeg'])
-on conflict(id) do update set public=false,file_size_limit=3145728,allowed_mime_types=array['image/jpeg'];
+values('couple-media','couple-media',false,52428800,array['image/jpeg','video/mp4','video/quicktime','video/webm'])
+on conflict(id) do update set public=false,file_size_limit=52428800,allowed_mime_types=array['image/jpeg','video/mp4','video/quicktime','video/webm'];
 
 drop policy if exists couple_media_insert on storage.objects;
 create policy couple_media_insert on storage.objects for insert to authenticated with check(

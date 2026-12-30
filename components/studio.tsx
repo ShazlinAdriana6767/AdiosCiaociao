@@ -1,4 +1,6 @@
 "use client";
+import { nickname } from "./miss-you";
+import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import {
   Home as HomeIcon,
@@ -12,7 +14,8 @@ import {
   Music,
   Settings,
   Heart,
-  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
   MoreHorizontal,
   ChevronDown,
@@ -26,10 +29,10 @@ import {
   Check,
   Info,
 } from "lucide-react";
-import type { Page } from "@/lib/model";
+import { today, type Page } from "@/lib/model";
 import { useWorld } from "@/lib/use-world";
 import { cloudMisconfigured } from "@/lib/backend";
-import { Button, Dialog, Field, FormError, IconButton } from "./ui";
+import { Portrait, Button, Dialog, Field, FormError, IconButton } from "./ui";
 import {
   Home,
   Archive,
@@ -50,7 +53,7 @@ const primary = [
   { id: "calendar", label: "Rendezvous", icon: CalendarHeart },
   { id: "letters", label: "Love letters", icon: Mail },
 ] as const;
-const collection = [
+const sharedPages = [
   { id: "wishlist", label: "Little wishes", icon: Gift },
   { id: "fridge", label: "Our fridge", icon: Pin },
   { id: "notebooks", label: "Notebooks", icon: NotebookPen },
@@ -66,14 +69,16 @@ const pages: Page[] = [
   "fridge",
   "notebooks",
   "soundtrack",
+  "partner",
   "settings",
 ];
+function Logo() {
+  return <Image className="brand-icon" src="/images/reference-images/adiosciaociao-transparent-stickers/stickers/adios-ciaociao-heart.png" width={54} height={36} alt="" />;
+}
 function Brand({ onClick }: { onClick?: () => void }) {
   return (
     <button className="brand" onClick={onClick} aria-label="adiosciaociao home">
-      <span className="brand-icon">
-        a<span>♡</span>
-      </span>
+      <Logo />
       <span>
         adiosciaociao<small>for the two of us</small>
       </span>
@@ -85,11 +90,30 @@ export default function Studio() {
     [page, setPage] = useState<Page>("home"),
     [target, setTarget] = useState<string | undefined>(),
     [theme, setThemeState] = useState("rose"),
+    [closed, setClosed] = useState(false),
     [more, setMore] = useState(false),
     [notice, setNotice] = useState(""),
     [online, setOnline] = useState(true),
     [signinError, setSigninError] = useState(""),
     [signinBusy, setSigninBusy] = useState(false);
+  const [, setDay] = useState(today);
+  useEffect(() => {
+    setClosed(localStorage.getItem("adiosciaociao.sidebar") === "closed");
+    let timer: ReturnType<typeof setTimeout>;
+    function refreshDate() {
+      clearTimeout(timer);
+      const day = today();
+      setDay(day);
+      const midnight = Date.parse(day + "T00:00:00+08:00") + 86400000;
+      timer = setTimeout(refreshDate, Math.max(10, midnight - Date.now()));
+    }
+    refreshDate();
+    document.addEventListener("visibilitychange", refreshDate);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshDate);
+    };
+  }, []);
   const toast = useCallback((s: string) => setNotice(s), []);
   const navigate = useCallback((p: Page, id?: string) => {
     setPage(p);
@@ -163,6 +187,9 @@ export default function Studio() {
       !i.data.read &&
       i.data.status === "sent",
   ).length;
+  const collection = [...sharedPages, {
+    id: "partner" as const, label: nickname(world.partner?.name), icon: Heart,
+  }];
   const activeLabel =
     [...primary, ...collection, { id: "settings", label: "Settings" }].find(
       (x) => x.id === page,
@@ -170,9 +197,7 @@ export default function Studio() {
   if (cloudMisconfigured)
     return (
       <main className="loading-screen">
-        <div className="brand-icon">
-          a<span>♡</span>
-        </div>
+        <Logo />
         <h1>adiosciaociao</h1>
         <p>
           Supabase configuration is incomplete. Set both public variables, then
@@ -183,9 +208,7 @@ export default function Studio() {
   if (!world.ready || (world.loading && !world.me))
     return (
       <div className="loading-screen">
-        <div className="brand-icon">
-          a<span>♡</span>
-        </div>
+        <Logo />
         <h1>adiosciaociao</h1>
         <p>Opening our little world…</p>
       </div>
@@ -258,20 +281,20 @@ export default function Studio() {
     );
   const props = { world, toast, navigate, target, clearTarget };
   return (
-    <div className="app-shell" data-theme={theme}>
-      <aside className="sidebar">
+    <div className="app-shell" data-closed={closed} data-theme={theme}>
+      <aside id="sidebar" className="sidebar">
         <Brand onClick={() => navigate("home")} />
-        <div className="sidebar-couple">
+        <button className="sidebar-couple" onClick={() => navigate("settings")} aria-label="Our profiles">
           <div className="couple-avatar">
-            <span>{world.me?.name?.slice(0, 1).toUpperCase() ?? "Y"}</span>
-            <span>{world.partner?.name?.slice(0, 1).toUpperCase() ?? "♡"}</span>
+            <span><Portrait {...world.me} /></span>
+            <span><Portrait {...world.partner} /></span>
           </div>
           <div>
             <strong>just us</strong>
             <small>Our private space</small>
           </div>
-          <ChevronDown size={14} />
-        </div>
+          <ChevronRight size={14} />
+        </button>
         <nav className="side-nav" aria-label="Main navigation">
           <div className="nav-label">OUR SPACE</div>
           {primary.map(({ id, label, icon: Icon }) => (
@@ -325,6 +348,18 @@ export default function Studio() {
       <div className="main-shell">
         <header className="topbar">
           <div className="desktop-path">
+            <button
+              className="sidebar-toggle"
+              aria-controls="sidebar"
+              aria-expanded={!closed}
+              title={closed ? "Open sidebar" : "Close sidebar"}
+              onClick={() => {
+                setClosed(!closed);
+                localStorage.setItem("adiosciaociao.sidebar", closed ? "open" : "closed");
+              }}
+            >
+              {closed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+            </button>
             <span>adiosciaociao</span>
             <ChevronRight size={15} />
             <strong>{activeLabel}</strong>
@@ -357,7 +392,7 @@ export default function Studio() {
               onClick={() => navigate("settings")}
               aria-label="Open settings"
             >
-              {world.me?.name?.slice(0, 1).toUpperCase() ?? "♡"}
+              <Portrait {...world.me} />
             </button>
           </div>
         </header>
@@ -376,10 +411,12 @@ export default function Studio() {
           {page === "letters" && <Letters {...props} />}
           {page === "wishlist" && <Wishlist {...props} />}
           {page === "fridge" && <Fridge {...props} />}
+          {page === "partner" && <Fridge key={world.me?.id} {...props} personal />}
           {page === "notebooks" && <Notebooks {...props} />}
           {page === "soundtrack" && <Soundtrack {...props} />}
           {page === "settings" && (
             <SettingsPage
+              key={world.me?.id}
               world={world}
               toast={toast}
               theme={theme}

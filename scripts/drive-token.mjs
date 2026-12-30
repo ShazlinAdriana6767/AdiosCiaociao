@@ -1,12 +1,37 @@
 import http from "node:http";
 import { randomBytes, createHash } from "node:crypto";
-const clientId = process.env.GOOGLE_CLIENT_ID,
-  secret = process.env.GOOGLE_CLIENT_SECRET;
-if (!clientId || !secret) {
-  console.error(
-    "Put the desktop OAuth client ID and secret in .env.local first.",
-  );
+import { readFileSync, writeFileSync } from "node:fs";
+
+let clientId = process.env.GOOGLE_CLIENT_ID;
+let secret = process.env.GOOGLE_CLIENT_SECRET;
+if (process.argv[2]) {
+  try {
+    const desktop = JSON.parse(readFileSync(process.argv[2], "utf8")).installed;
+    clientId = desktop.client_id;
+    secret = desktop.client_secret;
+  } catch {
+    console.error("Choose the downloaded Desktop app OAuth JSON file.");
+    process.exit(1);
+  }
+}
+if (!clientId || !secret || !clientId.endsWith(".apps.googleusercontent.com")) {
+  console.error("Run npm run drive:token -- <path-to-desktop-client.json>");
   process.exit(1);
+}
+
+function saveCredentials(token) {
+  const fields = {
+    GOOGLE_CLIENT_ID: clientId,
+    GOOGLE_CLIENT_SECRET: secret,
+    GOOGLE_REFRESH_TOKEN: token,
+  };
+  let env = readFileSync(".env.local", "utf8");
+  for (const [key, value] of Object.entries(fields)) {
+    if (!/^[A-Za-z0-9_./+=~-]+$/.test(value)) throw Error("Invalid OAuth value.");
+    env = env.replace(new RegExp("^" + key + "=.*$", "gm"), "");
+    env = env.trimEnd() + "\n" + key + "=" + value + "\n";
+  }
+  writeFileSync(".env.local", env, { mode: 0o600 });
 }
 const port = 53682,
   redirect = "http://127.0.0.1:" + port,
@@ -52,12 +77,9 @@ const server = http.createServer(async (req, res) => {
       throw Error(
         "No refresh token returned. Recheck the OAuth client and consent screen.",
       );
-    res.end("Drive authorization complete. Return to your terminal.");
-    console.log(
-      "\nCopy the following secret into .env.local and Vercel. Keep it private:\nGOOGLE_REFRESH_TOKEN=" +
-        j.refresh_token +
-        "\n",
-    );
+    saveCredentials(j.refresh_token);
+    res.end("Drive authorization complete. You can close this tab.");
+    console.log("Drive credentials saved in .env.local.");
     server.close();
   } catch (e) {
     res.writeHead(500);

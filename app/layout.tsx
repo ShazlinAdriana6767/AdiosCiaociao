@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     title: "adiosciaociao",
     statusBarStyle: "default",
   },
-  icons: { icon: "/icon.png", apple: "/icon.png" },
+  icons: { icon: "/images/reference-images/adiosciaociao-transparent-stickers/stickers/adios-ciaociao-heart.png", apple: "/images/reference-images/adiosciaociao-transparent-stickers/stickers/adios-ciaociao-heart.png" },
 };
 export const viewport: Viewport = {
   width: "device-width",

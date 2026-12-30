@@ -23,7 +23,7 @@ export type Item = {
   created_at: string;
   updated_at: string;
 };
-export type Person = { id: string; name: string; email?: string };
+export type Person = { avatar?: string | null; id: string; name: string; email?: string };
 export type Page =
   | "home"
   | "archive"
@@ -33,6 +33,7 @@ export type Page =
   | "wishlist"
   | "fridge"
   | "notebooks"
+  | "partner"
   | "soundtrack"
   | "settings";
 export const localPeople: Person[] = [
@@ -58,7 +59,7 @@ export const dateLabel = (key: string | undefined) =>
     : "No date";
 export const shortDate = (d: string | undefined) =>
   d
-    ? new Date(d.slice(0, 10) + "T12:00:00+08:00").toLocaleDateString("en-MY", {
+    ? new Date(d.length === 10 ? d + "T12:00:00+08:00" : d).toLocaleDateString("en-MY", {
         month: "short",
         day: "numeric",
         timeZone: "Asia/Kuala_Lumpur",
@@ -82,7 +83,7 @@ export const safeLink = (s: string) => {
 };
 export function datePlus(days: number) {
   const d = new Date();
-  d.setDate(d.getDate() + days);
+  d.setUTCDate(d.getUTCDate() + days);
   return dateKey(d);
 }
 export function sampleItems(): Item[] {

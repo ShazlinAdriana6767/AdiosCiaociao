@@ -1,4 +1,5 @@
 import "server-only";
+import { mediaMime, videoExtension } from "./media";
 import { createClient } from "@supabase/supabase-js";
 import type { Item } from "./model";
 export class ApiError extends Error {
@@ -188,10 +189,10 @@ export async function uploadToDrive(
   const name =
     (String(photo.data.title || "memory")
       .replace(/[\\/\n\r\x00-\x1f]/g, "-")
-      .slice(0, 90) || "memory") + ".jpg";
+      .slice(0, 90) || "memory") + "." + (videoExtension(photo.data.mime) || "jpg");
   const metadata = {
     name,
-    mimeType: "image/jpeg",
+    mimeType: mediaMime(photo.data.mime),
     parents: [parent],
     appProperties: { adiosPhoto: photo.id },
   };
@@ -203,7 +204,7 @@ export async function uploadToDrive(
     JSON.stringify(metadata) +
     "\r\n--" +
     boundary +
-    "\r\nContent-Type: image/jpeg\r\n\r\n";
+    "\r\nContent-Type: " + metadata.mimeType + "\r\n\r\n";
   const body = new Blob([head, blob, "\r\n--" + boundary + "--\r\n"]);
   const j = await (
     await google(uploadBase + "/files?uploadType=multipart&fields=id", token, {

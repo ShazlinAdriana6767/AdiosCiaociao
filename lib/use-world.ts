@@ -19,6 +19,7 @@ import {
   today,
   uuid,
 } from "./model";
+import { videoExtension, videoLimit } from "./media";
 type Options = {
   visibility?: Visibility;
   recipient_id?: string | null;
@@ -59,7 +60,7 @@ export function useWorld() {
       const [pm, rs] = await Promise.all([
         supabase
           .from("couple_members")
-          .select("user_id,display_name")
+          .select("user_id,display_name,avatar")
           .eq("couple_id", membership.couple_id),
         supabase
           .from("world_items")
@@ -73,6 +74,7 @@ export function useWorld() {
       const members: Person[] = (pm.data ?? []).map((x) => ({
         id: x.user_id,
         name: x.display_name,
+        avatar: x.avatar,
       }));
       setPeople(members);
       setMe(
@@ -219,7 +221,14 @@ export function useWorld() {
       created_at: time,
       updated_at: time,
     };
-    if (supabase) {
+    if (supabase && kind === "mood" && data.type === "miss-you") {
+      // Use the database clock so both phones see the same time.
+      const { data: saved, error } = await supabase.from("world_items")
+        .insert({ id: item.id, owner_id: me.id, couple_id: couple, kind, data })
+        .select("created_at,updated_at").single();
+      if (error) throw Error(error.message);
+      Object.assign(item, saved);
+    } else if (supabase) {
       const { error } = await supabase.from("world_items").insert(item);
       if (error) throw Error(error.message);
     }
@@ -281,7 +290,24 @@ export function useWorld() {
   const upload = async (file: Blob, details: Record<string, any>) => {
     if (!me) throw Error("Sign in first.");
     const id = uuid();
-    const blob = await compressImage(file);
+    const video = videoExtension(file.type);
+    if (file.type.startsWith("video/") && !video) throw Error("Choose MP4, MOV or WebM.");
+    if (video && (!file.size || file.size > videoLimit)) throw Error("Choose a video up to 50 MB.");
+    if (video && supabase) {
+      const prepare = async (extra = {}) => (await request("/api/videos", {
+        method: "POST", body: JSON.stringify({ mime: file.type, size: file.size, ...extra }),
+      })).json();
+      const ticket = await prepare();
+      const bucket = supabase.storage.from("couple-media");
+      const { error } = await bucket.uploadToSignedUrl(ticket.path, ticket.token, file, {
+        contentType: file.type,
+      });
+      if (error) throw Error(error.message);
+      const { item } = await prepare({ id: ticket.id, details });
+      setAll((prev) => [item, ...prev.filter((p) => p.id !== item.id)]);
+      return item as Item;
+    }
+    const blob = video ? file : await compressImage(file);
     if (supabase) {
       const path = [couple, me.id, id + ".jpg"].join("/");
       const up = await supabase.storage
@@ -308,7 +334,7 @@ export function useWorld() {
     try {
       return await save(
         "photo",
-        { ...details, assetId: id, mime: "image/jpeg", size: blob.size },
+        { ...details, assetId: id, mime: blob.type, size: blob.size },
         { id },
       );
     } catch (e) {
@@ -350,17 +376,19 @@ export function useWorld() {
       ),
     );
   };
-  const rename = async (name: string) => {
+  const saveProfile = async (name: string, avatar: string | null) => {
     if (!me) return;
     if (supabase) {
       const { error } = await supabase
         .from("couple_members")
-        .update({ display_name: name })
-        .eq("user_id", me.id);
+        .update({ display_name: name, avatar })
+        .eq("user_id", me.id)
+        .select("user_id")
+        .single();
       if (error) throw Error(error.message);
     }
-    setPeople((prev) => prev.map((x) => (x.id === me.id ? { ...x, name } : x)));
-    setMe({ ...me, name });
+    setPeople((prev) => prev.map((x) => (x.id === me.id ? { ...x, name, avatar } : x)));
+    setMe((current) => current?.id === me.id ? { ...current, name, avatar } : current);
   };
   const switchLocal = (id: string) => {
     if (!cloud) {
@@ -390,7 +418,7 @@ export function useWorld() {
     upload,
     transfer,
     markRead,
-    rename,
+    saveProfile,
     switchLocal,
     clearDemo,
     reload: () => me && loadCloud(me.id),

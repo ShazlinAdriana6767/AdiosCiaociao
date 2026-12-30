@@ -1,3 +1,4 @@
+import { mediaMime } from "@/lib/media";
 import {
   adminClient,
   ApiError,
@@ -25,7 +26,7 @@ export async function GET(
     const r = await readPhoto(await getGoogleToken(), m.data.drive_id);
     return new Response(r.body, {
       headers: {
-        "Content-Type": "image/jpeg",
+        "Content-Type": mediaMime(r.headers.get("content-type")?.split(";")[0]),
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },

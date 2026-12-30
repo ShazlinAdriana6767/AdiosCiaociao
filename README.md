@@ -30,6 +30,8 @@ If PowerShell blocks npm.ps1, use the Command Prompt terminal profile in VS Code
 - Responsive phone/desktop design, home-screen manifest and icons. No private data caching or push notifications.
 - Metadata export in Settings. All preview data lives on the current browser/device; photo blobs are in IndexedDB. Preview identity switching is NOT secure auth. Clear sample content in Settings when ready.
 
+Archive videos (MP4, MOV, WebM) are stored in their original format up to 50 MiB each. Browser playback depends on codec support. Use Download for unsupported clips. Videos require the private couple-media bucket settings in supabase/schema.sql and the server-only Supabase key. The server signs direct uploads and verifies stored file metadata before adding each shared archive entry.
+
 Photo uploads are converted to smaller JPEGs, not stored as original full-size files. Photobooth PNG export is available before saving. Camera permissions require localhost or HTTPS.
 
 ## Step 1 — private shared Supabase accounts
@@ -62,22 +64,18 @@ The preview works without external services. For true cross-device sync and priv
 
 ## Step 2 — connect Google Drive
 
-The initial release deliberately uses manual transfer. Photos first go into a private Supabase staging bucket (JPEG, up to 3 MiB each). Open a photo and choose Transfer to Drive. The backend uses a designated owner account, creates a private adiosciaociao / YEAR / ALBUM hierarchy, records a protected Drive ID, then removes the staging photo after the durable reference is created. Removing the photo record from the app does not delete the Drive original. If staging cleanup fails, the owner can inspect the bucket. Both invited users can transfer photos to this single Drive account.
+The initial release deliberately uses manual transfer. Photos first go into a private Supabase staging bucket (JPEG up to 3 MiB or video up to 50 MiB each). Choose Transfer archive to Drive, open a folder and choose Transfer album to Drive, or transfer one photo. Bulk transfers include photos hidden by search and skip photos already in Drive. Keep the tab open until completion. The backend uses a designated owner account, creates a private adiosciaociao / YEAR / ALBUM hierarchy, records a protected Drive ID, then removes the staging photo after the durable reference is created. Removing the photo record from the app does not delete the Drive original. If staging cleanup fails, the owner can inspect the bucket. Both invited users can transfer photos to this single Drive account.
 
 1.  At https://console.cloud.google.com/, create a Google Cloud project, enable Google Drive API and configure the OAuth consent screen. Create a **Desktop app** OAuth client for the supplied loopback token script. Add the designated Drive owner's account as a test user if required.
 2.  In Supabase find the service_role key or supported server secret. Add these server-only values to .env.local:
 
     SUPABASE_SERVICE_ROLE_KEY=YOUR-SERVER-ONLY-KEY
-    GOOGLE_CLIENT_ID=YOUR-OAUTH-CLIENT-ID
-    GOOGLE_CLIENT_SECRET=YOUR-OAUTH-CLIENT-SECRET
 
-3.  Run:
+3.  Download the Desktop OAuth client JSON outside the repository. Run the following with its actual path.
 
-        npm run drive:token
+        npm run drive:token -- "C:\path\to\client_secret.json"
 
-    The script prints a Google authorisation URL. Open it locally in your browser, log in as the designated owner and approve only drive.file access. The local callback uses 127.0.0.1:53682, random state and PKCE. Copy the refresh token printed in your terminal to .env.local:
-
-        GOOGLE_REFRESH_TOKEN=YOUR-REFRESH-TOKEN
+    Open the printed Google authorization URL and approve drive.file for the designated account. The local callback at 127.0.0.1:53682 saves the Google credentials directly to .env.local. For deployment, configure the same values in the hosting provider's server environment.
 
     Never send these values in chat, screenshots, or GitHub.
 

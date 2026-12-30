@@ -1,0 +1,116 @@
+[
+  {
+    "name": "Dec",
+    "file": "letter-magnets/dec.png",
+    "category": "letter-magnets",
+    "width": 629,
+    "height": 225,
+    "transparent": true
+  },
+  {
+    "name": "Jan",
+    "file": "letter-magnets/jan.png",
+    "category": "letter-magnets",
+    "width": 630,
+    "height": 224,
+    "transparent": true
+  },
+  {
+    "name": "Memories Vertical",
+    "file": "letter-magnets/memories-vertical.png",
+    "category": "letter-magnets",
+    "width": 129,
+    "height": 724,
+    "transparent": true
+  },
+  {
+    "name": "Always Love You Heart Key",
+    "file": "paper-and-charms/always-love-you-heart-key.png",
+    "category": "paper-and-charms",
+    "width": 277,
+    "height": 470,
+    "transparent": true
+  },
+  {
+    "name": "Collecting Precious Moments",
+    "file": "paper-and-charms/collecting-precious-moments.png",
+    "category": "paper-and-charms",
+    "width": 485,
+    "height": 457,
+    "transparent": true
+  },
+  {
+    "name": "Polka Dot Scalloped Label",
+    "file": "paper-and-charms/polka-dot-scalloped-label.png",
+    "category": "paper-and-charms",
+    "width": 483,
+    "height": 341,
+    "transparent": true
+  },
+  {
+    "name": "Polka Dot Washi Tape",
+    "file": "paper-and-charms/polka-dot-washi-tape.png",
+    "category": "paper-and-charms",
+    "width": 490,
+    "height": 228,
+    "transparent": true
+  },
+  {
+    "name": "Vintage Unicorn Stamp",
+    "file": "paper-and-charms/vintage-unicorn-stamp.png",
+    "category": "paper-and-charms",
+    "width": 461,
+    "height": 324,
+    "transparent": true
+  },
+  {
+    "name": "Black Three Photo Film Strip",
+    "file": "photo-frames/black-three-photo-film-strip.png",
+    "category": "photo-frames",
+    "width": 724,
+    "height": 2172,
+    "transparent": true,
+    "photoWindows": 3
+  },
+  {
+    "name": "Polka Dot Camera Frame",
+    "file": "photo-frames/polka-dot-camera-frame.png",
+    "category": "photo-frames",
+    "width": 1536,
+    "height": 1024,
+    "transparent": true,
+    "photoWindows": 1
+  },
+  {
+    "name": "Angel",
+    "file": "word-labels/angel.png",
+    "category": "word-labels",
+    "width": 438,
+    "height": 381,
+    "transparent": true
+  },
+  {
+    "name": "My Boyf",
+    "file": "word-labels/my-boyf.png",
+    "category": "word-labels",
+    "width": 657,
+    "height": 321,
+    "transparent": true
+  },
+  {
+    "name": "Princess",
+    "file": "word-labels/princess.png",
+    "category": "word-labels",
+    "width": 676,
+    "height": 384,
+    "transparent": true
+  },
+  {
+    "name": "Soulmates",
+    "file": "word-labels/soulmates.png",
+    "category": "word-labels",
+    "width": 581,
+    "height": 292,
+    "transparent": true
+  }
+]

@@ -1,4 +1,6 @@
 "use client";
+import { stickers, finishes, favourites, boardImage, makeDecoration } from "@/lib/decorations";
+import { MissYou, nickname } from "./miss-you";
 import { useEffect, useState, useMemo, useRef, ReactNode } from "react";
 import {
   ArrowLeft,
@@ -67,10 +69,11 @@ import {
   NotebookArt,
   Photo,
   ShareActions,
+  Portrait,
   photoDownload,
   FormError,
 } from "./ui";
-import { downloadBlob, request } from "@/lib/backend";
+import { compressImage, downloadBlob, request } from "@/lib/backend";
 export type ScreenProps = {
   world: World;
   toast: (s: string) => void;
@@ -143,19 +146,11 @@ function AsyncForm({
   );
 }
 const val = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
-const monthThemes = [
-  ["Swan Lake", "#a6aec1", "#e7e9ef"],
-  ["Cupid’s Letters", "#9c5368", "#f1cbd4"],
-  ["Enchanted Lilies", "#777d9b", "#e8e4ef"],
-  ["Secret Garden", "#788565", "#e8e9d5"],
-  ["Black Swan", "#5c4c59", "#f3e5e5"],
-  ["Wonderland", "#a08177", "#f2e4d1"],
-  ["Cherry Romance", "#753d4d", "#f3dce2"],
-  ["Midnight Ballet", "#81738e", "#ebe0ef"],
-  ["Antique Keepsakes", "#7e8c73", "#e5e9da"],
-  ["Gothic Romance", "#4b3a4d", "#d8cbd3"],
-  ["Enchanted Time", "#a38955", "#f3ebcf"],
-  ["Winter Reverie", "#72839c", "#e4e8f3"],
+// Only the illustrated mastheads are shown. The grid uses the selected year.
+const monthArt = [
+  "01-january", "02-february", "03-march", "04-april",
+  "05-may", "06-june", "07-july-01", "08-august",
+  "09-september", "10-october", "11-november", "12-december",
 ];
 const weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function monthCells(year: number, month: number) {
@@ -228,6 +223,7 @@ function CalendarGrid({
   );
 }
 export function Home({ world, navigate, toast }: ScreenProps) {
+  const greeting = nickname(world.me?.name).toLowerCase();
   const events = kinds(world, "event"),
     letters = kinds(world, "letter").filter(
       (i) => i.recipient_id === world.me?.id && i.data.status === "sent",
@@ -252,9 +248,9 @@ export function Home({ world, navigate, toast }: ScreenProps) {
   const upcoming = events
     .filter((e) => e.data.date >= today() && e.data.status !== "completed")
     .sort((a, b) => a.data.date.localeCompare(b.data.date))[0];
-  const now = new Date(),
-    month = Number(today().slice(5, 7)) - 1,
-    year = Number(today().slice(0, 4));
+  const day = today(),
+    month = Number(day.slice(5, 7)) - 1,
+    year = Number(day.slice(0, 4));
   const recent = photos.slice(0, 2);
   return (
     <div className="home">
@@ -263,13 +259,14 @@ export function Home({ world, navigate, toast }: ScreenProps) {
           <p className="date-line">
             {new Date().toLocaleDateString("en-MY", {
               weekday: "long",
+              year: "numeric",
               day: "numeric",
               month: "long",
               timeZone: "Asia/Kuala_Lumpur",
             })}
           </p>
           <h1>
-            hello, <em>love.</em>
+            hello, <em>{greeting}.</em>
           </h1>
         </div>
         <button
@@ -363,6 +360,7 @@ export function Home({ world, navigate, toast }: ScreenProps) {
           </div>
         </div>
       </div>
+      <MissYou key={world.me?.id} world={world} />
       <div className="home-middle">
         <div className="home-collection">
           <div className="mini-heading">
@@ -381,12 +379,7 @@ export function Home({ world, navigate, toast }: ScreenProps) {
               onClick={() => navigate("photobooth")}
               className="home-folder"
             >
-              <div className="strip-art">
-                <span />
-                <span />
-                <span />
-                <i>♡</i>
-              </div>
+              <div className="strip-art" aria-hidden />
               <strong>Photobooth</strong>
               <small>Make a photo strip</small>
             </button>
@@ -423,7 +416,7 @@ export function Home({ world, navigate, toast }: ScreenProps) {
               <ArrowUpRight size={17} />
             </IconButton>
           </div>
-          <Envelope color="rose" />
+          <div className="lace-envelope" aria-hidden />
           <div>
             <h3>
               {letters.filter((l) => !l.data.read).length
@@ -475,7 +468,7 @@ export function Home({ world, navigate, toast }: ScreenProps) {
           )}
         </div>
         <button className="fridge-home" onClick={() => navigate("fridge")}>
-          <Pin size={19} />
+          <span className="lace-pin" aria-hidden />
           <div>
             <h3>On our fridge</h3>
             <p>Little notes, photos & keepsakes.</p>
@@ -486,6 +479,85 @@ export function Home({ world, navigate, toast }: ScreenProps) {
     </div>
   );
 }
+function DriveBatch({ photos, albumName, transfer, busy }: {
+  photos: Item[];
+  albumName?: string;
+  transfer: World["transfer"];
+  busy: boolean;
+}) {
+  const [queue, setQueue] = useState<Item[] | null>(null);
+  const [completed, setCompleted] = useState(0);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState("");
+  const stop = useRef(false);
+  useEffect(() => () => { stop.current = true; }, []);
+  const pending = photos.filter((p) => !p.data.driveId);
+  const scope = albumName ? "album" : "archive";
+  async function start() {
+    if (!queue || running) return;
+    stop.current = false;
+    setRunning(true);
+    setError("");
+    setCompleted(0);
+    const remaining: Item[] = [];
+    for (const [index, photo] of queue.entries()) {
+      if (stop.current) {
+        remaining.push(...queue.slice(index));
+        break;
+      }
+      try {
+        await transfer(photo);
+      } catch (e) {
+        remaining.push(photo);
+        setError(message(e));
+      }
+      setCompleted(index + 1);
+    }
+    setQueue(remaining);
+    setRunning(false);
+  }
+  function close() {
+    if (running) stop.current = true;
+    else setQueue(null);
+  }
+  if (!photos.length && !queue) return null;
+  return (
+    <>
+      <Button variant="secondary" disabled={busy || running || !pending.length}
+        onClick={() => { setQueue(pending); setCompleted(0); setError(""); }}>
+        <Cloud size={17} />
+        {pending.length ? "Transfer " + scope + " to Drive" : "All files in Drive"}
+      </Button>
+      {queue && (
+        <Dialog title={albumName || "Entire archive"} onClose={close}>
+          {running ? (
+            <>
+              <p role="status">Transferring file {Math.min(completed + 1, queue.length)} of {queue.length}. Keep this tab open.</p>
+              <progress value={completed} max={queue.length} />
+              <Button variant="secondary" onClick={close}>Stop after this file</Button>
+            </>
+          ) : queue.length ? (
+            <>
+              <p>{queue.length} {queue.length === 1 ? "file" : "files"} remaining in this {scope}. Files already in Drive are skipped.</p>
+              <p className="muted small">Includes files hidden by search. Each file stays visible in your archive after its storage moves from Supabase to Google Drive.</p>
+              <FormError message={error} />
+              <div className="action-row">
+                <Button onClick={start}>{error ? "Retry remaining" : "Transfer to Drive"}</Button>
+                <Button variant="secondary" onClick={close}>Cancel</Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p role="status">Transfer complete. Your files are in Google Drive.</p>
+              <Button onClick={close}>Done</Button>
+            </>
+          )}
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 export function Archive({
   world,
   toast,
@@ -517,14 +589,23 @@ export function Archive({
       else if (a) setAlbumId(a.id);
     }
   }, [target, photos.length, albums.length]);
-  const filtered = photos.filter(
+  const collection = photos.filter((p) => albumId === "all" || p.data.albumId === albumId);
+  const filtered = collection.filter(
     (p) =>
-      (albumId === "all" || p.data.albumId === albumId) &&
       [p.data.title, p.data.caption]
         .join(" ")
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const position = filtered.findIndex((p) => p.id === active);
+  function browse(step: number) {
+    const next = filtered[position + step];
+    if (next && !transfering && !editPhoto) {
+      clearTarget();
+      setActive(next.id);
+    }
+  }
   const albumForm = async (data: FormData) => {
     const d = {
       title: val(data, "title"),
@@ -539,7 +620,7 @@ export function Archive({
     toast(edit ? "Album updated" : "Album created");
   };
   const upload = async (data: FormData) => {
-    if (!files.length) throw Error("Choose at least one image.");
+    if (!files.length) throw Error("Choose a photo or video.");
     setUploadBusy(true);
     let done = 0;
     try {
@@ -554,7 +635,7 @@ export function Archive({
         });
         done++;
       }
-      toast(done + " photo" + (done === 1 ? "" : "s") + " saved");
+      toast(done + " file" + (done === 1 ? "" : "s") + " saved");
       setUploadOpen(false);
       setFiles([]);
       setAlbumId(id || "all");
@@ -595,7 +676,7 @@ export function Archive({
                 setUploadOpen(true);
               }}
             >
-              <Upload size={17} /> Add photos
+              <Upload size={17} /> Add photos & videos
             </Button>
           </>
         }
@@ -636,7 +717,7 @@ export function Archive({
                   <h3>{titleOf(a)}</h3>
                   <span>
                     {photos.filter((p) => p.data.albumId === a.id).length}{" "}
-                    photos · {shortDate(a.data.date)}
+                    files · {shortDate(a.data.date)}
                   </span>
                 </button>
                 <IconButton
@@ -697,8 +778,13 @@ export function Archive({
           </div>
         </div>
       )}
+      {world.cloud && (
+        <DriveBatch key={albumId} photos={collection} transfer={world.transfer}
+          busy={transfering || uploadBusy}
+          albumName={albumId === "all" ? undefined : album ? titleOf(album) || "Album" : "Unsorted"} />
+      )}
       <div className="mini-heading archive-gallery-heading">
-        <h2>{albumId === "all" ? "All photographs" : "Photographs"}</h2>
+        <h2>{albumId === "all" ? "All memories" : "Memories"}</h2>
         <span className="muted small">{filtered.length} moments</span>
       </div>
       {filtered.length ? (
@@ -727,10 +813,10 @@ export function Archive({
         <Empty
           icon={<Images size={30} />}
           title="A little space for memories"
-          description="Upload photos from your next date, or make a strip in the photobooth."
+          description="Upload photos or videos from your next date, or make a strip in the photobooth."
           action={
             <Button onClick={() => setUploadOpen(true)}>
-              <ImagePlus size={17} /> Add photos
+              <ImagePlus size={17} /> Add photos & videos
             </Button>
           }
         />
@@ -817,7 +903,7 @@ export function Archive({
       )}
       {uploadOpen && (
         <Dialog
-          title="Add photos"
+          title="Add photos & videos"
           onClose={() => {
             if (!uploadBusy) setUploadOpen(false);
           }}
@@ -836,15 +922,15 @@ export function Archive({
               <strong>
                 {files.length
                   ? files.length +
-                    " photo" +
+                    " file" +
                     (files.length === 1 ? "" : "s") +
                     " selected"
-                  : "Choose photos"}
+                  : "Choose photos or videos"}
               </strong>
-              <small>JPEG, PNG or device-supported images</small>
+              <small>Photos and videos. MP4, MOV or WebM up to 50 MB per video.</small>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/*,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm"
                 multiple
                 onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
                 disabled={uploadBusy}
@@ -855,7 +941,7 @@ export function Archive({
                 name="album"
                 defaultValue={albumId === "all" ? "" : albumId}
               >
-                <option value="">Unsorted photos</option>
+                <option value="">Unsorted memories</option>
                 {albums.map((a) => (
                   <option key={a.id} value={a.id}>
                     {titleOf(a)}
@@ -871,24 +957,41 @@ export function Archive({
             </Field>
             <p className="muted small">
               {world.cloud
-                ? "Photos are compressed to a private staging bucket. Use Transfer to Drive from the photo afterwards."
-                : "Preview photos stay in this browser. Cloud sharing becomes available after configuration."}
+                ? "Photos are compressed. Videos keep their original quality. Playback depends on your device."
+                : "Preview files stay in this browser. Cloud sharing becomes available after configuration."}
             </p>
             <FormError message={uploadErr} />
             <Button type="submit" disabled={uploadBusy || !files.length}>
-              {uploadBusy ? progress : "Save photos"}
+              {uploadBusy ? progress : "Save files"}
             </Button>
           </form>
         </Dialog>
       )}
       {current && (
         <Dialog title={titleOf(current)} wide onClose={closePhoto}>
-          <Photo
-            item={current}
-            cloud={world.cloud}
-            fit="contain"
-            className="large-photo"
-          />
+          <div className="memory-stage"
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              swipe.current = e.touches.length === 1 && !(e.target instanceof HTMLVideoElement)
+                ? { x: t.clientX, y: t.clientY } : null;
+            }}
+            onTouchEnd={(e) => {
+              if (!swipe.current || position < 0) return;
+              const t = e.changedTouches[0];
+              const dx = t.clientX - swipe.current.x;
+              const dy = t.clientY - swipe.current.y;
+              swipe.current = null;
+              if (Math.abs(dx) > Math.max(55, Math.abs(dy) * 1.5)) browse(dx < 0 ? 1 : -1);
+            }}>
+            <Photo key={current.id} item={current} cloud={world.cloud} fit="contain" className="large-photo" />
+          </div>
+          {!editPhoto && position >= 0 && filtered.length > 1 && (
+            <div className="memory-nav">
+              <button aria-label="Previous memory" disabled={transfering || position === 0} onClick={() => browse(-1)}><ChevronLeft /></button>
+              <small aria-live="polite">{position + 1} of {filtered.length}</small>
+              <button aria-label="Next memory" disabled={transfering || position === filtered.length - 1} onClick={() => browse(1)}><ChevronRight /></button>
+            </div>
+          )}
           <div className="photo-details">
             <p>{current.data.caption || "No caption"}</p>
             <small>
@@ -1010,7 +1113,7 @@ export function Archive({
                         await world.remove(current);
                         closePhoto();
                         toast(
-                          "Photo removed from the app; Drive original is kept.",
+                          "Removed from the archive. Any Drive copy is kept.",
                         );
                       } catch (e) {
                         toast(message(e));
@@ -1064,7 +1167,18 @@ export function Calendar({
       }
     }
   }, [target, events.length]);
+  const previousDay = useRef(start);
+  useEffect(() => {
+    const past = previousDay.current;
+    previousDay.current = start;
+    if (past !== start && selected === past && !open) {
+      setSelected(start);
+      setMonth(Number(start.slice(5, 7)) - 1);
+      setYear(Number(start.slice(0, 4)));
+    }
+  }, [start, selected, open]);
   const move = (n: number) => {
+    setSelected(dateKey(new Date(Date.UTC(year, month + n, 1))));
     const d = new Date(year, month + n, 1);
     setYear(d.getFullYear());
     setMonth(d.getMonth());
@@ -1072,7 +1186,7 @@ export function Calendar({
   const dayEvents = events
     .filter((e) => e.data.date === selected)
     .sort((a, b) => String(a.data.time).localeCompare(String(b.data.time)));
-  const theme = monthThemes[month];
+  const monthName = new Date(year, month, 1).toLocaleDateString("en-MY", { month: "long" });
   const save = async (data: FormData) => {
     const d = {
       title: val(data, "title"),
@@ -1110,26 +1224,15 @@ export function Calendar({
       />
       <div className="calendar-layout">
         <div className="calendar-board paper-panel">
-          <div
+          <h2
             className="calendar-art"
-            style={
-              {
-                "--month-accent": theme[1],
-                "--month-bg": theme[2],
-              } as React.CSSProperties
-            }
+            aria-label={monthName + " " + year}
+            style={{
+              backgroundImage: "url(/images/reference-images/calendar/2027-" + monthArt[month] + ".webp)",
+            }}
           >
-            <div className="calendar-art-photo" />
-            <div>
-              <span className="eyebrow">{theme[0]}</span>
-              <h2>
-                {new Date(year, month, 1).toLocaleDateString("en-MY", {
-                  month: "long",
-                })}
-                <em> {year}</em>
-              </h2>
-            </div>
-          </div>
+            <span>{year}</span>
+          </h2>
           <div className="calendar-navigation">
             <IconButton label="Previous month" onClick={() => move(-1)}>
               <ChevronLeft size={18} />
@@ -1675,7 +1778,7 @@ export function Letters({ world, toast, target, clearTarget }: ScreenProps) {
             </>
           ) : (
             <div className="letter-unsealed">
-              <Envelope />
+              <div className="lace-envelope" aria-hidden />
               <h2>Little love notes</h2>
               <p>
                 Select a letter to read it, or write one to your favourite
@@ -1991,59 +2094,105 @@ export function Wishlist({ world, toast, target, clearTarget }: ScreenProps) {
     </>
   );
 }
-export function Fridge({ world, toast, navigate }: ScreenProps) {
-  const items = kinds(world, "fridge"),
-    photos = kinds(world, "photo"),
+export function Fridge({ world, toast, navigate, personal = false }: ScreenProps & { personal?: boolean }) {
+  const subject = nickname(world.partner?.name);
+  const items = personal
+    ? kinds(world, "journal").filter(i => i.owner_id === world.me?.id && i.visibility === "private" && i.data.notebook === "partner-board")
+    : kinds(world, "fridge");
+  const finish = kinds(world, "setting").find(i => i.data.type === "fridge-colour");
+  const colour = Object.values(finishes).find(c => c === finish?.data.colour) || finishes.Silver;
+  const [picker, setPicker] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [category, setCategory] = useState("");
+  const [kind, setKind] = useState("note");
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const [uploadKind, setUploadKind] = useState("sticker");
+  const photos = kinds(world, "photo").filter(p => !p.data.mime?.startsWith("video/")),
     [open, setOpen] = useState(false),
     [edit, setEdit] = useState<Item | null>(null),
     [selected, setSelected] = useState<string | null>(null),
     [list, setList] = useState(false),
     [positions, setPositions] = useState<
-      Record<string, { x: number; y: number }>
+      Record<string, Record<string, number>>
     >({}),
     drag = useRef<{
       id: string;
       dx: number;
       dy: number;
       parent: DOMRect;
+      moved?: boolean;
     } | null>(null),
     board = useRef<HTMLDivElement>(null);
   const active = items.find((i) => i.id === selected);
-  const start = (i: Item | null) => {
+  const start = (i: Item | null, preset = "") => {
     setEdit(i);
+    setCategory(i?.data.category || preset);
+    setKind(i?.data.type || "note");
     setOpen(true);
   };
+  const topLayer = Math.max(0, ...items.map(i => Number(i.data.layer) || 0)) + 1;
+  async function pin(data: Record<string, unknown>) {
+    const item = await world.save(personal ? "journal" : "fridge", {
+      ...data, ...(personal ? { notebook: "partner-board" } : {}),
+      x: 5 + (items.length % 3) * 29, y: 6 + (Math.floor(items.length / 3) % 3) * 29,
+      rotation: items.length % 2 ? 3 : -3, scale: 1, layer: topLayer,
+    }, { visibility: personal ? "private" : "shared" });
+    setSelected(item.id);
+    setList(false);
+  }
+  async function decorate(data: Record<string, unknown>, file?: File) {
+    setWorking(true);
+    try {
+      if (file) data.image = await makeDecoration(file);
+      await pin(data);
+      setPicker(false);
+    } catch (e) { toast(message(e)); }
+    finally { setWorking(false); }
+  }
+  async function paint(colour: string) {
+    setWorking(true);
+    try {
+      if (finish) await world.update(finish, { colour });
+      else await world.save("setting", { type: "fridge-colour", colour });
+    } catch (e) { toast(message(e)); }
+    finally { setWorking(false); }
+  }
   const save = async (d: FormData) => {
     const data = {
-      title: val(d, "title"),
-      body: val(d, "body"),
-      color: val(d, "color"),
-      type: val(d, "type"),
-      photoId: val(d, "photoId"),
+      title: val(d, "title") || category, body: val(d, "body"), category,
+      color: val(d, "color"), type: kind, photoId: val(d, "photoId"),
     };
     if (edit) await world.update(edit, data);
-    else
-      await world.save("fridge", {
-        ...data,
-        x: 20 + Math.random() * 25,
-        y: 12 + Math.random() * 25,
-        rotation: -4,
-        scale: 1,
-      });
+    else await pin(data);
     setOpen(false);
-    toast("Pinned to the fridge");
+    toast(personal ? "Saved privately" : "Pinned to the fridge");
   };
   const remove = async (i: Item) => {
     if (confirmRemove(titleOf(i))) {
       try {
         await world.remove(i);
         setSelected(null);
-        toast("Removed from fridge");
+        toast(personal ? "Removed from notebook" : "Removed from fridge");
       } catch (e) {
         toast(message(e));
       }
     }
   };
+  const drafts = useRef<Record<string, Record<string, number>>>({});
+  function preview(id: string, patch: Record<string, number>) {
+    drafts.current[id] = { ...drafts.current[id], ...patch };
+    setPositions({ ...drafts.current });
+  }
+  function discard(id: string) {
+    delete drafts.current[id];
+    setPositions({ ...drafts.current });
+  }
+  async function commit(i: Item) {
+    const patch = drafts.current[i.id];
+    if (!patch) return;
+    await adjust(i, patch);
+    if (drafts.current[i.id] === patch) discard(i.id);
+  }
   const adjust = async (i: Item, patch: Record<string, any>) => {
     try {
       await world.update(i, patch);
@@ -2054,31 +2203,79 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
   return (
     <>
       <SectionTitle
-        title="Our fridge"
-        subtitle="Leave a little something for each other."
+        title={personal ? subject : "Our fridge"}
+        subtitle={personal ? "Only you can see these pages about " + subject + "." : "Leave a little something for each other."}
         action={
           <>
             <Button variant="secondary" onClick={() => setList(!list)}>
               {list ? "Board view" : "List view"}
             </Button>
+            <Button variant="secondary" onClick={() => setPicker(true)}>
+              <Gift size={17} /> Stickers
+            </Button>
+            <Button variant="secondary" disabled={working} onClick={() => {
+              setUploadKind("print"); uploadInput.current?.click();
+            }}>
+              <ImagePlus size={17} /> Add photo
+            </Button>
             <Button onClick={() => start(null)}>
-              <Plus size={17} /> Pin a note
+              <Plus size={17} /> {personal ? "Add a detail" : "Pin a note"}
             </Button>
           </>
         }
       />
+      <input ref={uploadInput} type="file" hidden accept="image/*" aria-label="Upload board picture"
+        onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void decorate({ title: file.name.replace(/\.[^.]+$/, "").slice(0,65), type: uploadKind }, file);
+        }} />
+      {picker && (
+        <Dialog title="Sticker drawer" onClose={() => setPicker(false)}>
+          <Button disabled={working} onClick={() => {
+            setUploadKind("sticker"); uploadInput.current?.click();
+          }}><ImagePlus size={17} /> Upload my sticker</Button>
+          <p className="small muted">Choose a transparent PNG for a cutout. Uploads stay on this board.</p>
+          <div className="sticker-drawer">
+            {stickers.map(sticker => (
+              <button key={sticker.src} disabled={working} onClick={() => void decorate({
+                type: "sticker", title: sticker.name, sticker: sticker.src,
+              })}>
+                <img src={sticker.src} loading="lazy" alt="" />
+                {sticker.name}
+              </button>
+            ))}
+          </div>
+        </Dialog>
+      )}
+      {personal ? (
+        <div className="detail-tabs">
+          {favourites.map(label => <button key={label} onClick={() => start(null, label)}>{label}</button>)}
+        </div>
+      ) : (
+        <div className="fridge-palette">
+          <span>Fridge colour</span>
+          {Object.entries(finishes).map(([name, value]) => (
+            <button key={name} title={name} aria-pressed={colour === value} disabled={working}
+              style={{ backgroundColor: value }} onClick={() => void paint(value)}>
+              {value === colour && <Check size={16} />}
+            </button>
+          ))}
+        </div>
+      )}
+      {working && <p role="status">Saving...</p>}
       <div className="fridge-layout">
-        <div className="fridge-board" ref={board}>
+        <div className={"fridge-board " + (personal ? "private-book" : "painted-fridge")} style={{ "--finish": colour } as React.CSSProperties} ref={board}>
           <div className="fridge-top">
-            <span>adiosciaociao</span>
-            <i>N° 02</i>
+            <span>{personal ? "All about " + subject : "adiosciaociao"}</span>
+            <i>{personal ? "PRIVATE" : "No. 02"}</i>
           </div>
           {list ? (
             <div className="fridge-access-list">
               {items.map((i) => (
                 <div className="fridge-list-row" key={i.id}>
                   <Pin size={17} />
-                  <span>{titleOf(i)}</span>
+                  <span>{titleOf(i)}{personal && i.data.body ? " - " + (i.data.category === "Birthday" ? dateLabel(i.data.body) : i.data.body) : ""}</span>
                   <IconButton
                     label="Select item"
                     onClick={() => setSelected(i.id)}
@@ -2090,34 +2287,33 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
                   </IconButton>
                 </div>
               ))}
-              {!items.length && <Empty title="Your fridge is empty." />}
+              {!items.length && <Empty title={personal ? "Your first blank page" : "Your fridge is empty."} />}
             </div>
           ) : (
-            <div className="fridge-surface" aria-label="Shared fridge canvas">
+            <div className="fridge-surface" aria-label={personal ? "Private notebook" : "Shared fridge canvas"}>
               {items.map((i) => {
-                const pos = positions[i.id] ?? {
-                    x: Number(i.data.x) || 0,
-                    y: Number(i.data.y) || 0,
-                  },
+                const pos = { ...i.data, ...positions[i.id] },
+                  image = boardImage(i.data),
                   photo = photos.find((p) => p.id === i.data.photoId);
                 return (
                   <div
                     key={i.id}
                     className={
                       "fridge-object " +
-                      (i.data.type === "photo"
+                      (image ? (i.data.type === "sticker" ? "cutout" : "instant-print") : i.data.type === "photo"
                         ? "photo-object"
                         : i.data.color || "rose") +
                       (selected === i.id ? " selected" : "")
                     }
                     style={{
+                      zIndex: Number(i.data.layer) || 0,
                       left: pos.x + "%",
                       top: pos.y + "%",
                       transform:
                         "rotate(" +
-                        (i.data.rotation || 0) +
+                        (pos.rotation || 0) +
                         "deg) scale(" +
-                        (i.data.scale || 1) +
+                        (pos.scale || 1) +
                         ")",
                     }}
                     tabIndex={0}
@@ -2130,6 +2326,7 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
                       }
                     }}
                     onPointerDown={(e) => {
+                      if (!e.isPrimary) return;
                       const p =
                         e.currentTarget.parentElement!.getBoundingClientRect();
                       drag.current = {
@@ -2158,21 +2355,22 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
                           0,
                           75,
                         );
-                      setPositions((p) => ({ ...p, [i.id]: { x, y } }));
+                      d.moved = true;
+                      preview(i.id, {x, y});
                     }}
                     onPointerUp={() => {
                       if (drag.current?.id === i.id) {
-                        const pos = positions[i.id];
+                        if (drag.current.moved) void commit(i);
                         drag.current = null;
-                        if (pos) void adjust(i, pos);
                       }
                     }}
                     onPointerCancel={() => {
+                      discard(i.id);
                       drag.current = null;
                     }}
                   >
-                    <span className="magnet">♡</span>
-                    {i.data.type === "photo" ? (
+                    {!image && <span className="magnet">&hearts;</span>}
+                    {image ? <img src={image} draggable={false} alt={titleOf(i)} /> : i.data.type === "photo" ? (
                       <>
                         <Photo
                           item={photo ?? ({ ...i, data: {} } as Item)}
@@ -2183,7 +2381,7 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
                     ) : (
                       <>
                         <strong>{titleOf(i)}</strong>
-                        <p>{i.data.body}</p>
+                        <p>{i.data.category === "Birthday" ? dateLabel(i.data.body) : i.data.body}</p>
                       </>
                     )}
                   </div>
@@ -2191,82 +2389,40 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
               })}
               {!items.length && (
                 <div className="fridge-empty">
-                  <Pin size={28} />
-                  <p>Pin a little keepsake to begin.</p>
+                  <span className="lace-pin" aria-hidden />
+                  <p>{personal ? "Choose a favourite above to start your notebook." : "Pin a little keepsake to begin."}</p>
                 </div>
               )}
             </div>
           )}
         </div>
         <div className="paper-panel fridge-controls">
-          <h3>Our keepsakes</h3>
+          <h3>{personal ? "My private notes" : "Our keepsakes"}</h3>
           <p className="muted small">
             Drag a note or use the controls below. Changes are saved.
           </p>
           {active ? (
             <>
               <h2>{titleOf(active)}</h2>
-              <Field label="Horizontal position">
-                <input
-                  type="range"
-                  min="0"
-                  max="72"
-                  value={positions[active.id]?.x ?? active.data.x ?? 0}
-                  onChange={(e) => {
-                    const x = +e.target.value;
-                    setPositions((p) => ({
-                      ...p,
-                      [active.id]: {
-                        x,
-                        y: p[active.id]?.y ?? active.data.y ?? 0,
-                      },
-                    }));
-                    void adjust(active, { x });
-                  }}
-                />
-              </Field>
-              <Field label="Vertical position">
-                <input
-                  type="range"
-                  min="0"
-                  max="75"
-                  value={positions[active.id]?.y ?? active.data.y ?? 0}
-                  onChange={(e) => {
-                    const y = +e.target.value;
-                    setPositions((p) => ({
-                      ...p,
-                      [active.id]: {
-                        x: p[active.id]?.x ?? active.data.x ?? 0,
-                        y,
-                      },
-                    }));
-                    void adjust(active, { y });
-                  }}
-                />
-              </Field>
-              <Field label="Rotation">
-                <input
-                  type="range"
-                  min="-25"
-                  max="25"
-                  value={active.data.rotation ?? 0}
-                  onChange={(e) =>
-                    void adjust(active, { rotation: +e.target.value })
-                  }
-                />
-              </Field>
-              <Field label="Size">
-                <input
-                  type="range"
-                  min=".75"
-                  max="1.25"
-                  step=".05"
-                  value={active.data.scale ?? 1}
-                  onChange={(e) =>
-                    void adjust(active, { scale: +e.target.value })
-                  }
-                />
-              </Field>
+              {active.data.body && <p className="detail-body">{active.data.category === "Birthday" ? dateLabel(active.data.body) : active.data.body}</p>}
+              <Button variant="secondary" onClick={() => void adjust(active, { layer: topLayer })}>Bring to front</Button>
+              {([
+                ["x", "Horizontal position", 0, 72, 1],
+                ["y", "Vertical position", 0, 75, 1],
+                ["rotation", "Rotation", -25, 25, 1],
+                ["scale", "Size", 0.35, 1.6, 0.05],
+              ] as const).map(([key, label, min, max, step]) => (
+                <Field label={label} key={key}>
+                  <input type="range" min={min} max={max} step={step}
+                    value={positions[active.id]?.[key] ?? active.data[key] ?? (key === "scale" ? 1 : 0)}
+                    onChange={e => preview(active.id, { [key]: Number(e.target.value) })}
+                    onPointerUp={() => void commit(active)}
+                    onKeyUp={() => void commit(active)}
+                    onBlur={() => void commit(active)}
+                    onPointerCancel={() => discard(active.id)}
+                  />
+                </Field>
+              ))}
               <div className="action-row">
                 <Button variant="secondary" onClick={() => start(active)}>
                   <PenLine size={15} /> Edit
@@ -2282,14 +2438,14 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
           <Button variant="secondary" onClick={() => start(null)}>
             <Plus size={16} /> Pin something
           </Button>
-          <Button variant="ghost" onClick={() => navigate("archive")}>
+          {!personal && <Button variant="ghost" onClick={() => navigate("archive")}>
             <Images size={16} /> Open our archive
-          </Button>
+          </Button>}
         </div>
       </div>
       {open && (
         <Dialog
-          title={edit ? "Edit keepsake" : "Pin a little something"}
+          title={edit ? "Edit keepsake" : personal ? category || "A little detail" : "Pin a little something"}
           onClose={() => setOpen(false)}
         >
           <AsyncForm onSubmit={save} onCancel={() => setOpen(false)}>
@@ -2297,18 +2453,19 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
               <input
                 required
                 name="title"
-                defaultValue={edit?.data.title}
+                defaultValue={edit?.data.title || category}
                 maxLength={65}
               />
             </Field>
+            {!personal && !boardImage(edit?.data || {}) && <>
             <Field label="Type">
-              <select name="type" defaultValue={edit?.data.type ?? "note"}>
+              <select name="type" value={kind} onChange={e => setKind(e.target.value)}>
                 <option value="note">Handwritten note</option>
                 <option value="photo">Photo from archive</option>
               </select>
             </Field>
-            <Field label="Photo (if photo type)">
-              <select name="photoId" defaultValue={edit?.data.photoId || ""}>
+            {kind === "photo" && <Field label="Photo from archive">
+              <select required name="photoId" defaultValue={edit?.data.photoId || ""}>
                 <option value="">Choose a photo</option>
                 {photos.map((p) => (
                   <option value={p.id} key={p.id}>
@@ -2316,9 +2473,11 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
                   </option>
                 ))}
               </select>
-            </Field>
-            <Field label="Message">
-              <textarea name="body" rows={3} defaultValue={edit?.data.body} />
+            </Field>}
+            </>}
+            {kind === "note" && <>
+            <Field label={category || "Message"}>
+              {category === "Birthday" ? <input required type="date" name="body" defaultValue={edit?.data.body} /> : <textarea name="body" required={personal} rows={3} maxLength={3000} defaultValue={edit?.data.body} />}
             </Field>
             <Field label="Paper colour">
               <select name="color" defaultValue={edit?.data.color ?? "rose"}>
@@ -2328,6 +2487,7 @@ export function Fridge({ world, toast, navigate }: ScreenProps) {
                 <option value="lavender">Lavender</option>
               </select>
             </Field>
+            </>}
           </AsyncForm>
         </Dialog>
       )}
@@ -2676,6 +2836,9 @@ export function SettingsPage({
     ),
     [name, setName] = useState(world.me?.name ?? ""),
     [since, setSince] = useState(relation?.data.anniversary ?? ""),
+    picker = useRef<HTMLInputElement>(null),
+    [portrait, setPortrait] = useState<string | null | undefined>(undefined),
+    [processing, setProcessing] = useState(false),
     [driveStatus, setDriveStatus] = useState("Not checked");
   useEffect(() => {
     setName(world.me?.name ?? "");
@@ -2683,6 +2846,7 @@ export function SettingsPage({
   useEffect(() => {
     setSince(relation?.data.anniversary ?? "");
   }, [relation?.data.anniversary]);
+  const picture = portrait === undefined ? world.me?.avatar : portrait;
   return (
     <>
       <SectionTitle
@@ -2693,21 +2857,26 @@ export function SettingsPage({
         <div className="paper-panel settings-panel">
           <h2>Our profile</h2>
           <div className="profile-portraits">
-            <span>{world.me?.name?.slice(0, 1).toUpperCase() || "Y"}</span>
+            <button type="button" className="portrait-picker" aria-label="Choose my profile photo"
+              disabled={processing} onClick={() => picker.current?.click()}>
+              <span><Portrait name={name} avatar={picture} /></span>
+              <Camera size={26} aria-hidden />
+            </button>
             <Heart size={19} />
-            <span>{world.partner?.name?.slice(0, 1).toUpperCase() || "♡"}</span>
+            <span><Portrait {...world.partner} /></span>
           </div>
           <AsyncForm
             submit="Save profile"
             onSubmit={async () => {
               if (!name.trim()) throw Error("Enter a name.");
-              await world.rename(name.trim());
-              if (relation)
+              if (processing) throw Error("Wait for the photo to finish loading.");
+              await world.saveProfile(name.trim(), picture ?? null);
+              if (relation && since !== (relation.data.anniversary ?? ""))
                 await world.update(relation, {
                   type: "relationship",
                   anniversary: since,
                 });
-              else
+              else if (!relation && since)
                 await world.save("setting", {
                   type: "relationship",
                   anniversary: since,
@@ -2715,6 +2884,41 @@ export function SettingsPage({
               toast("Profile saved");
             }}
           >
+            <button type="button" className="text-link photo-choice" disabled={processing}
+              onClick={() => picker.current?.click()}>
+              {processing ? "Preparing photo..." : picture ? "Change my photo" : "Upload my photo"}
+            </button>
+            <input hidden ref={picker} aria-label="Your profile picture"
+                type="file"
+                accept="image/*"
+                disabled={processing}
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  setProcessing(true);
+                  try {
+                    const photo = await compressImage(file, 240);
+                    const reader = new FileReader();
+                    const url = await new Promise<string>((resolve, reject) => {
+                      reader.onload = () => resolve(String(reader.result));
+                      reader.onerror = () => reject(Error("Could not read the picture."));
+                      reader.readAsDataURL(photo);
+                    });
+                    setPortrait(url);
+                  } catch (error) {
+                    toast(message(error));
+                  } finally {
+                    setProcessing(false);
+                  }
+                }}
+              />
+            {picture && (
+              <button type="button" className="text-link" disabled={processing} onClick={() => setPortrait(null)}>
+                Remove my picture
+              </button>
+            )}
+            <p className="small muted">Your picture is on the left. Choose a photo, then tap Save profile.</p>
             <Field label="Your nickname">
               <input
                 value={name}
@@ -2797,7 +3001,7 @@ export function SettingsPage({
           </div>
           <p>
             {world.cloud
-              ? "Photos are staged privately until you use Transfer to Drive. Credentials must be set by the hosting owner."
+              ? "Files are staged privately until you transfer a file, album or archive to Drive. Credentials must be set by the hosting owner."
               : "Local preview only. Files are kept in this browser. Configure Supabase and Google Drive using the README before using real photos."}
           </p>
           <Button
